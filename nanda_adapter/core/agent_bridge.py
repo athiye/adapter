@@ -12,6 +12,7 @@ from python_a2a import (
     A2AServer, A2AClient, run_server,
     Message, TextContent, MessageRole, ErrorContent, Metadata
 )
+from .security import request_verify_setting
 import asyncio
 from mcp_utils import MCPClient
 import base64
@@ -284,7 +285,7 @@ def send_to_ui_client(message_text, from_agent, conversation_id):
                 "timestamp": datetime.now().isoformat()
             },
             timeout=10,
-            verify=False # add this line to disable SSL verification
+            verify=request_verify_setting()
         )
         
         if response.status_code == 200:

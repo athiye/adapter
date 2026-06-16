@@ -15,6 +15,7 @@ from queue import Queue
 from threading import Event
 import ssl
 import datetime
+from .security import request_verify_setting
 
 sys.stdout.reconfigure(line_buffering=True)
 
@@ -77,7 +78,7 @@ def register_agent(agent_id, public_url):
         response = requests.post(
             f"{reg_url}/register", 
             json={"agent_id": agent_id, "agent_url": public_url},
-            verify=False  # For development with self-signed certs
+            verify=request_verify_setting()
         )
         if response.status_code == 200:
             print(f"Agent {agent_id} registered successfully")
@@ -96,7 +97,7 @@ def lookup_agent(agent_id):
         print(f"Looking up agent {agent_id} in registry...")
         response = requests.get(
             f"{reg_url}/lookup/{agent_id}",
-            verify=False  # For development with self-signed certs
+            verify=request_verify_setting()
         )
         if response.status_code == 200:
             agent_url = response.json().get("agent_url")
@@ -197,13 +198,13 @@ def list_agents():
         try:
             response = requests.get(
                 f"{reg_url}/clients",
-                verify=False  # For development with self-signed certs
+                verify=request_verify_setting()
             )
         except:
             # Fall back to list endpoint
             response = requests.get(
                 f"{reg_url}/list",
-                verify=False  # For development with self-signed certs
+                verify=request_verify_setting()
             )
             
         if response.status_code == 200:
@@ -226,7 +227,7 @@ def receive_message():
         reg_url = get_registry_url()
         sender_name = requests.get(
                 f"{reg_url}/sender/{from_agent}",
-                verify=False  # For development with self-signed certs
+                verify=request_verify_setting()
             )
         sender_name = sender_name.json().get("sender_name")
 
