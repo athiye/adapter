@@ -15,7 +15,10 @@ from queue import Queue
 from threading import Event
 import ssl
 import datetime
-from .security import request_verify_setting
+try:
+    from .security import request_verify_setting
+except ImportError:
+    from security import request_verify_setting
 
 sys.stdout.reconfigure(line_buffering=True)
 

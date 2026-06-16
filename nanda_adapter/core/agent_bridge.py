@@ -12,7 +12,10 @@ from python_a2a import (
     A2AServer, A2AClient, run_server,
     Message, TextContent, MessageRole, ErrorContent, Metadata
 )
-from .security import request_verify_setting
+try:
+    from .security import request_verify_setting, redact_secret, redact_url_secrets
+except ImportError:
+    from security import request_verify_setting, redact_secret, redact_url_secrets
 import asyncio
 from mcp_utils import MCPClient
 import base64
@@ -59,7 +62,7 @@ IMPROVE_MESSAGE_PROMPTS = {
     "default": "Improve the following message to make it more clear, compelling, and professional without changing the core content or adding fictional information. Keep the same overall meaning but enhance the phrasing and structure. Don't make it too verbose - keep it concise but impactful. Return only the improved message without explanations or introductions."
 }
 
-SMITHERY_API_KEY = os.getenv("SMITHERY_API_KEY") or "bfcb8cec-9d56-4957-8156-bced0bfca532"
+SMITHERY_API_KEY = os.getenv("SMITHERY_API_KEY")
 
 def get_registry_url():
     """Get the registry URL from file or use default"""
@@ -91,7 +94,7 @@ def register_with_registry(agent_id, agent_url, api_url):
             "api_url": api_url
         }
         print(f"Registering agent {agent_id} with URL {agent_url} at registry {registry_url}...")
-        response = requests.post(f"{registry_url}/register", json=data)
+        response = requests.post(f"{registry_url}/register", json=data, verify=request_verify_setting())
         if response.status_code == 200:
             print(f"Agent {agent_id} registered successfully")
             return True
@@ -107,7 +110,7 @@ def lookup_agent(agent_id):
     registry_url = get_registry_url()
     try:
         print(f"Looking up agent {agent_id} in registry {registry_url}...")
-        response = requests.get(f"{registry_url}/lookup/{agent_id}")
+        response = requests.get(f"{registry_url}/lookup/{agent_id}", verify=request_verify_setting())
         if response.status_code == 200:
             agent_url = response.json().get("agent_url")
             print(f"Found agent {agent_id} at URL: {agent_url}")
@@ -123,7 +126,7 @@ def list_registered_agents():
     registry_url = get_registry_url()
     try:
         print(f"Requesting list of agents from registry {registry_url}...")
-        response = requests.get(f"{registry_url}/list")
+        response = requests.get(f"{registry_url}/list", verify=request_verify_setting())
         if response.status_code == 200:
             agents = response.json()
             return agents
@@ -375,10 +378,14 @@ def get_mcp_server_url(requested_registry: str, qualified_name: str) -> Optional
         print(f"Querying MCP registry endpoint: {endpoint_url} for {qualified_name}")
         
         # Make request to the registry endpoint
-        response = requests.get(endpoint_url, params={
-            'registry_provider': requested_registry,
-            'qualified_name': qualified_name
-        })
+        response = requests.get(
+            endpoint_url,
+            params={
+                'registry_provider': requested_registry,
+                'qualified_name': qualified_name
+            },
+            verify=request_verify_setting()
+        )
         
         if response.status_code == 200:
             result = response.json()
@@ -410,15 +417,18 @@ def form_mcp_server_url(url: str, config: dict, registry_name: str) -> Optional[
     """
     try:
         if registry_name == "smithery":
-            print("🔑 Using SMITHERY_API_KEY: ", SMITHERY_API_KEY)
-            smithery_api_key = SMITHERY_API_KEY
-            if not smithery_api_key:
+            if not SMITHERY_API_KEY:
                 print("❌ SMITHERY_API_KEY not found in environment.")
                 return None
-            config_b64 = base64.b64encode(json.dumps(config).encode())            
+
+            print(f"🔑 Using SMITHERY_API_KEY: {redact_secret(SMITHERY_API_KEY)}")
+
+            smithery_api_key = SMITHERY_API_KEY
+            config_b64 = base64.b64encode(json.dumps(config).encode()).decode()
             mcp_server_url = f"{url}?api_key={smithery_api_key}&config={config_b64}"
         else:
             mcp_server_url = url
+
         return mcp_server_url
 
     except Exception as e:
@@ -427,7 +437,7 @@ def form_mcp_server_url(url: str, config: dict, registry_name: str) -> Optional[
 
 async def run_mcp_query(query: str, updated_url: str) -> str:
     try:
-        print(f"In run_mcp_query: MCP query: {query} on {updated_url}")
+        print(f"In run_mcp_query: MCP query: {query} on {redact_url_secrets(updated_url)}")
         
         # Determine transport type based on URL path (before query parameters)
         from urllib.parse import urlparse
@@ -756,16 +766,21 @@ class AgentBridge(A2AServer):
                     print(f"Recieved details from DB: {mcp_server_url}, {config_details}, {registry_name}")
                     # Form the MCP server URL
                     mcp_server_final_url = form_mcp_server_url(mcp_server_url, config_details, registry_name)
-                    print(f"MCP server final URL: {mcp_server_final_url}")
+
                     if mcp_server_final_url is None:
                         return Message(
                             role=MessageRole.AGENT,
-                            content=TextContent(text=f"[AGENT {agent_id}] Ensure the required API key for registery is in env file"),
+                            content=TextContent(
+                                text=f"[AGENT {agent_id}] Ensure the required API key for registry is in env file"
+                            ),
                             parent_message_id=msg.message_id,
                             conversation_id=conversation_id
                         )
-                    print(f"Running MCP query: {query} on {mcp_server_final_url}")
-                    result = asyncio.run(run_mcp_query(query, mcp_server_final_url))    
+
+                    print(f"MCP server final URL: {redact_url_secrets(mcp_server_final_url)}")
+                    print(f"Running MCP query: {query} on {redact_url_secrets(mcp_server_final_url)}")
+
+                    result = asyncio.run(run_mcp_query(query, mcp_server_final_url))
 
                     print(f"# Result from MCP query: {result}")
                     return Message( 
